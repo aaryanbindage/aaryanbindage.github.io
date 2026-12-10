@@ -29,6 +29,7 @@ const EXTRA = {
     description: 'Domus: A free online nation you can join. Become a citizen with a signed digital passport, apply for the National Council or a government office, debate and vote on laws, and trade in the marketplace.',
     topics: ['online-nation', 'micronation', 'community', 'digital-passport', 'government', 'roleplay'],
   },
+  tessera: { licenseLabel: 'All rights reserved' }, // source-available: readable, not reusable
 };
 for (const r of repos) Object.assign(r, EXTRA[r.name]);
 
@@ -44,7 +45,7 @@ const blurb = (r) => r.description.replace(/^([^:]{2,40}):\s/, '');
 const page = (r) => `${SITE}/p/${r.name.toLowerCase()}/`;
 // MIT, or "License" for one GitHub can't classify (e.g. MIT plus a note about third-party code).
 const spdx = (r) => r.license?.spdx_id && r.license.spdx_id !== 'NOASSERTION' ? r.license.spdx_id : null;
-const licenseName = (r) => (r.license ? spdx(r) || 'License' : null);
+const licenseName = (r) => r.licenseLabel || (r.license ? spdx(r) || 'License' : null);
 const licenseUrl = (r) => `${r.html_url}/blob/${r.default_branch}/LICENSE`;
 
 async function ghRaw(path, accept) {
@@ -131,7 +132,7 @@ const html = `<!doctype html>
 <body>
 <header class="top">
   <h1>${USER}</h1>
-  <p>${repos.length} open-source projects: developer tools, Claude add-ons, games, learning sites and more. Everything is on <a href="https://github.com/${USER}">GitHub</a>, under the MIT license.</p>
+  <p>${repos.length} open-source projects: developer tools, Claude add-ons, games, learning sites and more. Everything is on <a href="https://github.com/${USER}">GitHub</a>, and each project shows its license (almost all MIT).</p>
 </header>
 <main>
 ${cards}
@@ -186,7 +187,7 @@ for (const r of repos) {
     r.homepage && !r.homepage.startsWith(page(r)) ? `<a class="live" href="${esc(r.homepage)}">Open the app ↗</a>` : '',
     release ? `<a href="${esc(release.html_url)}">Download ${esc(release.tag_name)}</a>` : '',
     r.html_url ? `<a href="${esc(r.html_url)}">Source on GitHub</a>` : '',
-    licenseName(r) ? `<a href="${esc(licenseUrl(r))}">${esc(licenseName(r))} license</a>` : '',
+    licenseName(r) ? `<a href="${esc(licenseUrl(r))}">${esc(r.licenseLabel || `${licenseName(r)} license`)}</a>` : '',
   ].join('');
   const out = `<!doctype html>
 <html lang="en">
