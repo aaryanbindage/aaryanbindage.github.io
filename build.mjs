@@ -22,12 +22,15 @@ const SKIP = new Set([`${USER}.github.io`, USER, "scoop-twinbraid", "homebrew-tw
 const repos = (await gh(`/users/${USER}/repos?per_page=100&type=owner&sort=pushed`))
   .filter((r) => !r.fork && !r.private && !r.archived && !SKIP.has(r.name) && r.description);
 
-// Live sites whose source is private: listed by hand, with no Source link or README.
-repos.push({
-  name: 'Domus', live: true, homepage: 'https://domusnation.duckdns.org/', image: 'https://domusnation.duckdns.org/img/og.png',
-  description: 'Domus: A free online nation you can join. Become a citizen with a signed digital passport, apply for the National Council or a government office, debate and vote on laws, and trade in the marketplace.',
-  topics: ['online-nation', 'micronation', 'community', 'digital-passport', 'government', 'roleplay'], stargazers_count: 0, pushed_at: new Date().toISOString(),
-});
+// Extra details for some repos, merged over what the API gives.
+const EXTRA = {
+  Domus: {
+    image: 'https://domusnation.duckdns.org/img/og.png', category: 'SocialNetworkingApplication',
+    description: 'Domus: A free online nation you can join. Become a citizen with a signed digital passport, apply for the National Council or a government office, debate and vote on laws, and trade in the marketplace.',
+    topics: ['online-nation', 'micronation', 'community', 'digital-passport', 'government', 'roleplay'],
+  },
+};
+for (const r of repos) Object.assign(r, EXTRA[r.name]);
 
 // Projects with a live site first, then by stars, then most recently pushed.
 repos.sort((a, b) => (!!b.homepage - !!a.homepage) || (b.stargazers_count - a.stargazers_count) || (new Date(b.pushed_at) - new Date(a.pushed_at)));
@@ -39,6 +42,10 @@ const title = (r) => {
 const blurb = (r) => r.description.replace(/^([^:]{2,40}):\s/, '');
 // Every project also gets its own page (README + structured data) so search engines index it on this domain.
 const page = (r) => `${SITE}/p/${r.name.toLowerCase()}/`;
+// MIT, or "License" for one GitHub can't classify (e.g. MIT plus a note about third-party code).
+const spdx = (r) => r.license?.spdx_id && r.license.spdx_id !== 'NOASSERTION' ? r.license.spdx_id : null;
+const licenseName = (r) => (r.license ? spdx(r) || 'License' : null);
+const licenseUrl = (r) => `${r.html_url}/blob/${r.default_branch}/LICENSE`;
 
 async function ghRaw(path, accept) {
   const res = await fetch(`https://api.github.com${path}`, { headers: { ...headers, Accept: accept } });
@@ -61,7 +68,7 @@ const cards = repos.map((r) => {
   <h2><a href="${page(r)}">${esc(title(r))}</a></h2>
   <p>${esc(blurb(r))}</p>
   <ul class="tags">${topics}</ul>
-  <footer>${r.language ? `<span>${esc(r.language)}</span>` : ''}${r.stargazers_count ? `<span>★ ${r.stargazers_count}</span>` : ''}<span class="grow"></span>${r.html_url ? `<a href="${esc(r.html_url)}">Source</a>` : ''}${live}</footer>
+  <footer>${r.language ? `<span>${esc(r.language)}</span>` : ''}${licenseName(r) ? `<span>${esc(licenseName(r))}</span>` : ''}${r.stargazers_count ? `<span>★ ${r.stargazers_count}</span>` : ''}<span class="grow"></span>${r.html_url ? `<a href="${esc(r.html_url)}">Source</a>` : ''}${live}</footer>
 </article>`;
 }).join('\n');
 
@@ -124,7 +131,7 @@ const html = `<!doctype html>
 <body>
 <header class="top">
   <h1>${USER}</h1>
-  <p>${repos.length} open-source projects: developer tools, Claude add-ons, games, learning sites and more. Everything is on <a href="https://github.com/${USER}">GitHub</a>.</p>
+  <p>${repos.length} open-source projects: developer tools, Claude add-ons, games, learning sites and more. Everything is on <a href="https://github.com/${USER}">GitHub</a>, under the MIT license.</p>
 </header>
 <main>
 ${cards}
@@ -154,8 +161,8 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT);
 
 for (const r of repos) {
-  const readme = r.live ? null : await ghRaw(`/repos/${r.full_name}/readme`, 'application/vnd.github.html');
-  const release = r.live ? null : JSON.parse((await ghRaw(`/repos/${r.full_name}/releases/latest`, 'application/vnd.github+json')) || 'null');
+  const readme = await ghRaw(`/repos/${r.full_name}/readme`, 'application/vnd.github.html');
+  const release = JSON.parse((await ghRaw(`/repos/${r.full_name}/releases/latest`, 'application/vnd.github+json')) || 'null');
   const name = title(r);
   const d = blurb(r).replace(/^./, (c) => c.toUpperCase());
   const ld = {
@@ -165,10 +172,10 @@ for (const r of repos) {
     description: d,
     url: page(r),
     sameAs: [r.html_url, r.homepage].filter(Boolean),
-    applicationCategory: r.live ? 'SocialNetworkingApplication' : 'DeveloperApplication',
+    applicationCategory: r.category || 'DeveloperApplication',
     keywords: (r.topics || []).join(', ') || undefined,
     programmingLanguage: r.language || undefined,
-    license: r.license?.spdx_id && r.license.spdx_id !== 'NOASSERTION' ? `https://spdx.org/licenses/${r.license.spdx_id}` : undefined,
+    license: spdx(r) ? `https://spdx.org/licenses/${spdx(r)}` : r.license ? licenseUrl(r) : undefined,
     softwareVersion: release?.tag_name,
     downloadUrl: release?.html_url,
     dateModified: r.pushed_at,
@@ -179,6 +186,7 @@ for (const r of repos) {
     r.homepage && !r.homepage.startsWith(page(r)) ? `<a class="live" href="${esc(r.homepage)}">Open the app ↗</a>` : '',
     release ? `<a href="${esc(release.html_url)}">Download ${esc(release.tag_name)}</a>` : '',
     r.html_url ? `<a href="${esc(r.html_url)}">Source on GitHub</a>` : '',
+    licenseName(r) ? `<a href="${esc(licenseUrl(r))}">${esc(licenseName(r))} license</a>` : '',
   ].join('');
   const out = `<!doctype html>
 <html lang="en">
